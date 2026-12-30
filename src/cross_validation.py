@@ -1,15 +1,15 @@
-import os
 import pandas as pd
 
 from sklearn.model_selection import StratifiedKFold, cross_validate
+from sklearn.pipeline import Pipeline
 
 from src.preprocess import (
     load_data,
     prepare_data,
-    preprocess_train_test
+    build_preprocessor
 )
 
-from src.train_models import build_models
+from src.ml_models import build_models
 
 
 RANDOM_STATE = 42
@@ -18,38 +18,24 @@ N_SPLITS = 5
 
 def run_cross_validation():
     """
-    Perform stratified 5-fold cross-validation on the training set.
+    Perform stratified five-fold cross-validation
+    using only the training dataset.
 
-    The test set is NOT used during cross-validation.
+    Preprocessing is fitted independently within
+    each training fold to prevent data leakage.
     """
 
     print("Loading dataset...")
 
     df = load_data()
 
-    (
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        test_customer_info
-    ) = prepare_data(df)
-
-    print("Preprocessing training data...")
-
-    (
-        X_train_processed,
-        X_test_processed,
-        preprocessor
-    ) = preprocess_train_test(
-        X_train,
-        X_test
-    )
+    X_train, _, y_train, _, _ = prepare_data(df)
 
     print(
-        f"Training data for CV: {X_train_processed.shape}"
+        f"Training data for CV: {X_train.shape}"
     )
 
+    # Create stratified cross-validation folds
     cv = StratifiedKFold(
         n_splits=N_SPLITS,
         shuffle=True,
@@ -72,14 +58,22 @@ def run_cross_validation():
 
         print(f"\nRunning CV for {model_name}...")
 
+        # Fit preprocessing independently
+        # within each training fold
+        pipeline = Pipeline([
+            ("preprocessor", build_preprocessor()),
+            ("classifier", model)
+        ])
+
         cv_results = cross_validate(
-            model,
-            X_train_processed,
+            pipeline,
+            X_train,
             y_train,
             cv=cv,
             scoring=scoring,
-            n_jobs=-1,
-            return_train_score=False
+            n_jobs=1,
+            return_train_score=False,
+            error_score="raise"
         )
 
         results.append({
@@ -172,3 +166,10 @@ if __name__ == "__main__":
     print(
         "\nPrimary ranking metric: Mean CV F1"
     )
+
+    results_df.to_csv(
+        "results/cross_validation_corrected.csv",
+        index=False
+    )
+
+    print("\nCorrected CV results saved successfully.")
